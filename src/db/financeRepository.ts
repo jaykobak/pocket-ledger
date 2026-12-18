@@ -6,6 +6,11 @@ type CreateAccountInput = {
   bankName?: string
 }
 
+type UpdateAccountInput = {
+  name: string
+  bankName?: string
+}
+
 export async function createAccount(
   input: CreateAccountInput,
 ): Promise<Account> {
@@ -34,4 +39,44 @@ export async function getAccountById(
   id: string,
 ): Promise<Account | undefined> {
   return db.accounts.get(id)
+}
+
+export async function updateAccountDetails(
+  id: string,
+  input: UpdateAccountInput,
+): Promise<void> {
+  const account = await db.accounts.get(id)
+
+  if (!account) {
+    throw new Error('Account not found.')
+  }
+
+  await db.accounts.update(id, {
+    name: input.name.trim(),
+    bankName: input.bankName?.trim() || undefined,
+    updatedAt: Date.now(),
+  })
+}
+
+export async function updateAccountBalance(
+  id: string,
+  balanceKobo: number,
+): Promise<void> {
+  if (!Number.isSafeInteger(balanceKobo) || balanceKobo < 0) {
+    throw new Error('Please enter a valid bank balance.')
+  }
+
+  const account = await db.accounts.get(id)
+
+  if (!account) {
+    throw new Error('Account not found.')
+  }
+
+  const now = Date.now()
+
+  await db.accounts.update(id, {
+    bankBalanceKobo: balanceKobo,
+    balanceUpdatedAt: now,
+    updatedAt: now,
+  })
 }
