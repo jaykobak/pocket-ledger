@@ -1,121 +1,221 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import './App.css'
+import { useState, type FormEvent } from 'react'
+
+type Account = {
+  id: number
+  name: string
+  bank: string
+}
 
 function App() {
-  const [count, setCount] = useState(0)
+  const [accounts, setAccounts] = useState<Account[]>([])
+  const [isModalOpen, setIsModalOpen] = useState(false)
+  const [accountName, setAccountName] = useState('')
+  const [bankName, setBankName] = useState('')
+
+  function handleAddAccount(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+
+    const newAccount: Account = {
+      id: Date.now(),
+      name: accountName.trim(),
+      bank: bankName.trim(),
+    }
+
+    setAccounts((currentAccounts) => [...currentAccounts, newAccount])
+    setAccountName('')
+    setBankName('')
+    setIsModalOpen(false)
+  }
 
   return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
+    <main className="min-h-screen bg-slate-50 text-slate-900">
+      <header className="border-b border-slate-200 bg-white">
+        <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-5">
+          <a href="/" className="text-xl font-bold tracking-tight">
+            pocket<span className="text-blue-600">ledger</span>
+          </a>
+
+          <span className="text-sm text-slate-500">
+            Personal finance management
+          </span>
         </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.tsx</code> and save to test <code>HMR</code>
-          </p>
+      </header>
+
+      <section className="mx-auto max-w-6xl px-6 py-16">
+        <div className="flex flex-col justify-between gap-6 sm:flex-row sm:items-center">
+          <div>
+            <p className="text-sm font-medium text-blue-600">
+              YOUR FINANCES
+            </p>
+
+            <h1 className="mt-2 text-3xl font-bold tracking-tight">
+              Your accounts
+            </h1>
+
+            <p className="mt-2 text-slate-500">
+              Manage your accounts and keep track of your money.
+            </p>
+          </div>
+
+          <button
+            onClick={() => setIsModalOpen(true)}
+            className="rounded-lg bg-blue-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-blue-700"
+          >
+            + Add account
+          </button>
         </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
+
+        {accounts.length === 0 ? (
+          <div className="mt-12 flex min-h-80 flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
+            <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-blue-50 text-3xl">
+              +
+            </div>
+
+            <h2 className="mt-5 text-lg font-semibold">
+              No accounts yet
+            </h2>
+
+            <p className="mt-2 max-w-sm text-sm leading-6 text-slate-500">
+              Get started by adding your first bank account.
+              Your financial overview will appear here.
+            </p>
+
+            <button
+              onClick={() => setIsModalOpen(true)}
+              className="mt-6 rounded-lg border border-slate-300 px-5 py-2.5 text-sm font-semibold transition hover:bg-slate-50"
+            >
+              Add your first account
+            </button>
+          </div>
+        ) : (
+          <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {accounts.map((account) => (
+              <div
+                key={account.id}
+                className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm"
+              >
+                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-blue-50 text-xl text-blue-600">
+                  ◈
+                </div>
+
+                <h2 className="mt-5 font-semibold">
+                  {account.name}
+                </h2>
+
+                <p className="mt-1 text-sm text-slate-500">
+                  {account.bank || 'Personal account'}
+                </p>
+
+                <p className="mt-5 text-xs text-slate-400">
+                  Account dashboard coming next
+                </p>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {isModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) {
+              setIsModalOpen(false)
+            }
+          }}
         >
-          Count is {count}
-        </button>
-      </section>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="modal-title"
+            className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl"
+          >
+            <div className="flex items-start justify-between">
+              <div>
+                <h2
+                  id="modal-title"
+                  className="text-xl font-bold"
+                >
+                  Add an account
+                </h2>
 
-      <div className="ticks"></div>
+                <p className="mt-1 text-sm text-slate-500">
+                  Enter the details of your account.
+                </p>
+              </div>
 
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
+              <button
+                onClick={() => setIsModalOpen(false)}
+                aria-label="Close dialog"
+                className="rounded-lg px-2 py-1 text-xl text-slate-400 hover:bg-slate-100"
+              >
+                ×
+              </button>
+            </div>
+
+            <form onSubmit={handleAddAccount} className="mt-6 space-y-5">
+              <div>
+                <label
+                  htmlFor="accountName"
+                  className="mb-2 block text-sm font-medium"
+                >
+                  Account name
+                </label>
+
+                <input
+                  id="accountName"
+                  type="text"
+                  required
+                  autoFocus
+                  value={accountName}
+                  onChange={(event) => setAccountName(event.target.value)}
+                  placeholder="e.g. Main Account"
+                  className="w-full rounded-lg border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="bankName"
+                  className="mb-2 block text-sm font-medium"
+                >
+                  Bank name
+                  <span className="ml-1 font-normal text-slate-400">
+                    (Optional)
+                  </span>
+                </label>
+
+                <input
+                  id="bankName"
+                  type="text"
+                  value={bankName}
+                  onChange={(event) => setBankName(event.target.value)}
+                  placeholder="e.g. GTBank"
+                  className="w-full rounded-lg border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                />
+              </div>
+
+              <div className="flex justify-end gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsModalOpen(false)}
+                  className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-medium hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+
+                <button
+                  type="submit"
+                  className="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700"
+                >
+                  Create account
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
+      )}
+    </main>
   )
 }
 
