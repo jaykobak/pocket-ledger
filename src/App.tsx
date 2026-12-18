@@ -1,30 +1,64 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 
-type Account = {
-  id: number
-  name: string
-  bank: string
-}
+import type { Account } from './types/finance'
+import {
+  createAccount,
+  getAccounts,
+} from './db/financeRepository'
 
 function App() {
   const [accounts, setAccounts] = useState<Account[]>([])
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [accountName, setAccountName] = useState('')
   const [bankName, setBankName] = useState('')
+  const [isLoading, setIsLoading] = useState(true)
+  const [isSaving, setIsSaving] = useState(false)
+  const [error, setError] = useState('')
 
-  function handleAddAccount(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-
-    const newAccount: Account = {
-      id: Date.now(),
-      name: accountName.trim(),
-      bank: bankName.trim(),
+  useEffect(() => {
+    async function loadAccounts() {
+      try {
+        const savedAccounts = await getAccounts()
+        setAccounts(savedAccounts)
+      } catch (error) {
+        console.error('Failed to load accounts:', error)
+        setError('Unable to load your accounts. Please refresh the page.')
+      } finally {
+        setIsLoading(false)
+      }
     }
 
-    setAccounts((currentAccounts) => [...currentAccounts, newAccount])
-    setAccountName('')
-    setBankName('')
-    setIsModalOpen(false)
+    loadAccounts()
+  }, [])
+
+  async function handleAddAccount(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+
+    if (!accountName.trim()) return
+
+    setIsSaving(true)
+    setError('')
+
+    try {
+      const newAccount = await createAccount({
+        name: accountName,
+        bankName,
+      })
+
+      setAccounts((currentAccounts) => [
+        newAccount,
+        ...currentAccounts,
+      ])
+
+      setAccountName('')
+      setBankName('')
+      setIsModalOpen(false)
+    } catch (error) {
+      console.error('Failed to create account:', error)
+      setError('Unable to create account. Please try again.')
+    } finally {
+      setIsSaving(false)
+    }
   }
 
   return (
@@ -58,14 +92,29 @@ function App() {
           </div>
 
           <button
-            onClick={() => setIsModalOpen(true)}
+            onClick={() => {
+              setError('')
+              setIsModalOpen(true)
+            }}
             className="rounded-lg bg-blue-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-blue-700"
           >
             + Add account
           </button>
         </div>
 
-        {accounts.length === 0 ? (
+        {error && !isModalOpen && (
+          <p role="alert" className="mt-6 text-sm text-red-600">
+            {error}
+          </p>
+        )}
+
+        {isLoading ? (
+          <div className="mt-12 flex min-h-80 items-center justify-center">
+            <p className="text-sm text-slate-500">
+              Loading your accounts...
+            </p>
+          </div>
+        ) : accounts.length === 0 ? (
           <div className="mt-12 flex min-h-80 flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
             <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-blue-50 text-3xl">
               +
@@ -81,7 +130,10 @@ function App() {
             </p>
 
             <button
-              onClick={() => setIsModalOpen(true)}
+              onClick={() => {
+                setError('')
+                setIsModalOpen(true)
+              }}
               className="mt-6 rounded-lg border border-slate-300 px-5 py-2.5 text-sm font-semibold transition hover:bg-slate-50"
             >
               Add your first account
@@ -103,7 +155,7 @@ function App() {
                 </h2>
 
                 <p className="mt-1 text-sm text-slate-500">
-                  {account.bank || 'Personal account'}
+                  {account.bankName || 'Personal account'}
                 </p>
 
                 <p className="mt-5 text-xs text-slate-400">
@@ -132,10 +184,7 @@ function App() {
           >
             <div className="flex items-start justify-between">
               <div>
-                <h2
-                  id="modal-title"
-                  className="text-xl font-bold"
-                >
+                <h2 id="modal-title" className="text-xl font-bold">
                   Add an account
                 </h2>
 
@@ -195,6 +244,12 @@ function App() {
                 />
               </div>
 
+              {error && (
+                <p role="alert" className="text-sm text-red-600">
+                  {error}
+                </p>
+              )}
+
               <div className="flex justify-end gap-3 pt-2">
                 <button
                   type="button"
@@ -206,9 +261,10 @@ function App() {
 
                 <button
                   type="submit"
-                  className="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700"
+                  disabled={isSaving}
+                  className="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  Create account
+                  {isSaving ? 'Creating...' : 'Create account'}
                 </button>
               </div>
             </form>
