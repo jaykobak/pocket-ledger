@@ -12,6 +12,7 @@ export type Category = {
   id: string
   accountId: string
   name: string
+  isArchived: boolean
   createdAt: number
   updatedAt: number
 }

@@ -28,6 +28,28 @@ export class PocketLedgerDatabase extends Dexie {
       allocations:
         'id, accountId, categoryId, transactionId, transferId, [accountId+categoryId], [transactionId], [transferId]',
     })
+
+    this.version(2)
+      .stores({
+        accounts: 'id, name, createdAt',
+
+        categories:
+          'id, accountId, [accountId+name], createdAt',
+
+        transactions:
+          'id, accountId, type, status, date, [accountId+date], [accountId+status]',
+
+        allocations:
+          'id, accountId, categoryId, transactionId, transferId, [accountId+categoryId], [transactionId], [transferId]',
+      })
+      .upgrade(async (transaction) => {
+        await transaction
+          .table('categories')
+          .toCollection()
+          .modify((category) => {
+            category.isArchived = false
+          })
+      })
   }
 }
 
