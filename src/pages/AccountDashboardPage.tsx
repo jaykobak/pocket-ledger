@@ -635,7 +635,14 @@ export default function AccountDashboardPage() {
           accountId={accountId!}
           refreshKey={historyRefreshKey}
         />
-        <TransactionHistory accountId={accountId!} refreshKey={transactionRefreshKey} />
+        <TransactionHistory
+          accountId={accountId!}
+          refreshKey={transactionRefreshKey}
+          onAllocationSuccess={() => {
+            void loadDashboard();
+            setTransactionRefreshKey((current) => current + 1);
+          }}
+        />
       </section>
 
       {/* Bank balance modal */}
