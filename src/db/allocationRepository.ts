@@ -195,3 +195,100 @@ export async function transferBetweenCategories(
     },
   )
 }
+
+export type AllocationHistoryItem = {
+  id: string
+  type: 'allocation' | 'transfer' | 'income' | 'expense'
+  title: string
+  amountKobo: number
+  note?: string
+  createdAt: number
+}
+
+export async function getAccountAllocationHistory(
+  accountId: string,
+): Promise<AllocationHistoryItem[]> {
+  const [allocations, categories] = await Promise.all([
+    db.allocations.where('accountId').equals(accountId).toArray(),
+    db.categories.where('accountId').equals(accountId).toArray(),
+  ])
+
+  const categoryNames = new Map(
+    categories.map(category => [category.id, category.name]),
+  )
+
+  const history: AllocationHistoryItem[] = []
+  const transferGroups = new Map<string, Allocation[]>()
+
+  for (const allocation of allocations) {
+    if (allocation.type === 'transfer_out' || allocation.type === 'transfer_in') {
+      if (!allocation.transferId) continue
+
+      const group = transferGroups.get(allocation.transferId) ?? []
+      group.push(allocation)
+      transferGroups.set(allocation.transferId, group)
+      continue
+    }
+
+    const categoryName =
+      categoryNames.get(allocation.categoryId) ?? 'Unknown category'
+
+    if (allocation.type === 'allocation') {
+      history.push({
+        id: allocation.id,
+        type: 'allocation',
+        title: `Allocated to ${categoryName}`,
+        amountKobo: allocation.amountKobo,
+        note: allocation.note,
+        createdAt: allocation.createdAt,
+      })
+    } else if (allocation.type === 'income') {
+      history.push({
+        id: allocation.id,
+        type: 'income',
+        title: `Income added to ${categoryName}`,
+        amountKobo: allocation.amountKobo,
+        note: allocation.note,
+        createdAt: allocation.createdAt,
+      })
+    } else if (allocation.type === 'expense') {
+      history.push({
+        id: allocation.id,
+        type: 'expense',
+        title: `Spent from ${categoryName}`,
+        amountKobo: allocation.amountKobo,
+        note: allocation.note,
+        createdAt: allocation.createdAt,
+      })
+    }
+  }
+
+  for (const [transferId, records] of transferGroups) {
+    const transferOut = records.find(
+      record => record.type === 'transfer_out',
+    )
+    const transferIn = records.find(
+      record => record.type === 'transfer_in',
+    )
+
+    // Only display complete transfers.
+    if (!transferOut || !transferIn) continue
+
+    const sourceName =
+      categoryNames.get(transferOut.categoryId) ?? 'Unknown category'
+
+    const destinationName =
+      categoryNames.get(transferIn.categoryId) ?? 'Unknown category'
+
+    history.push({
+      id: transferId,
+      type: 'transfer',
+      title: `Transfer: ${sourceName} → ${destinationName}`,
+      amountKobo: transferOut.amountKobo,
+      note: transferOut.note,
+      createdAt: transferOut.createdAt,
+    })
+  }
+
+  return history.sort((a, b) => b.createdAt - a.createdAt)
+}

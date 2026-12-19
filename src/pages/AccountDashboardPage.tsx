@@ -1,207 +1,336 @@
-import { useEffect, useState, type FormEvent } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { Link, useParams } from "react-router-dom";
 
-import type { Account, Category } from '../types/finance'
+import type { Account, Category } from "../types/finance";
+
+import AllocationHistory from "../components/AllocationHistory";
 
 import {
   getAccountById,
   updateAccountBalance,
   updateAccountDetails,
-} from '../db/financeRepository'
+} from "../db/financeRepository";
 
 import {
   getCategories,
   createCategory,
   updateCategoryName,
   archiveCategory,
-} from '../db/categoryRepository'
+} from "../db/categoryRepository";
 
 import {
-  formatCurrency,
-  nairaToKobo,
-} from '../utils/currency'
+  allocateToCategory,
+  getAccountAllocationSummary,
+  getCategoryBalance,
+  transferBetweenCategories,
+} from "../db/allocationRepository";
+
+import { formatCurrency, nairaToKobo } from "../utils/currency";
+
+type AllocationSummary = {
+  totalAllocatedKobo: number;
+  unallocatedKobo: number;
+};
 
 export default function AccountDashboardPage() {
-  const { accountId } = useParams<{ accountId: string }>()
+  const { accountId } = useParams<{ accountId: string }>();
 
-  const [account, setAccount] = useState<Account | null>(null)
-  const [categories, setCategories] = useState<Category[]>([])
-  const [isLoading, setIsLoading] = useState(true)
+  const [account, setAccount] = useState<Account | null>(null);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [categoryBalances, setCategoryBalances] = useState<
+    Record<string, number>
+  >({});
+  const [summary, setSummary] = useState<AllocationSummary>({
+    totalAllocatedKobo: 0,
+    unallocatedKobo: 0,
+  });
 
-  const [isBalanceModalOpen, setIsBalanceModalOpen] = useState(false)
-  const [isEditModalOpen, setIsEditModalOpen] = useState(false)
-  const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false)
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
 
-  const [balanceInput, setBalanceInput] = useState('')
-  const [accountName, setAccountName] = useState('')
-  const [bankName, setBankName] = useState('')
-  const [categoryName, setCategoryName] = useState('')
-  const [editingCategory, setEditingCategory] = useState<Category | null>(null)
+  const [isBalanceModalOpen, setIsBalanceModalOpen] = useState(false);
+  const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
+  const [isAllocationModalOpen, setIsAllocationModalOpen] = useState(false);
+  const [isTransferModalOpen, setIsTransferModalOpen] = useState(false);
 
-  const [isSaving, setIsSaving] = useState(false)
-  const [error, setError] = useState('')
+  const [balanceInput, setBalanceInput] = useState("");
+  const [accountName, setAccountName] = useState("");
+  const [bankName, setBankName] = useState("");
+  const [categoryName, setCategoryName] = useState("");
+  const [editingCategory, setEditingCategory] = useState<Category | null>(null);
 
-  async function loadDashboard() {
+  const [allocationCategoryId, setAllocationCategoryId] = useState("");
+  const [allocationAmount, setAllocationAmount] = useState("");
+  const [allocationNote, setAllocationNote] = useState("");
+
+  const [sourceCategoryId, setSourceCategoryId] = useState("");
+  const [destinationCategoryId, setDestinationCategoryId] = useState("");
+  const [transferAmount, setTransferAmount] = useState("");
+  const [transferNote, setTransferNote] = useState("");
+
+  const [error, setError] = useState("");
+
+  const [historyRefreshKey, setHistoryRefreshKey] = useState(0);
+
+  const loadDashboard = useCallback(async () => {
     if (!accountId) {
-      setIsLoading(false)
-      return
+      setIsLoading(false);
+      return;
     }
 
     try {
-      const [savedAccount, savedCategories] = await Promise.all([
+      const [savedAccount, savedCategories, savedSummary] = await Promise.all([
         getAccountById(accountId),
         getCategories(accountId),
-      ])
+        getAccountAllocationSummary(accountId),
+      ]);
 
-      setAccount(savedAccount ?? null)
-      setCategories(savedCategories)
+      setAccount(savedAccount ?? null);
+      setCategories(savedCategories);
+      setSummary(savedSummary);
+
+      const balanceEntries = await Promise.all(
+        savedCategories.map(async (category) => {
+          const balance = await getCategoryBalance(category.id);
+          return [category.id, balance] as const;
+        }),
+      );
+
+      setCategoryBalances(Object.fromEntries(balanceEntries));
     } catch (error) {
-      console.error(error)
-      setError('Unable to load this account.')
+      console.error(error);
+      setError("Unable to load this account.");
     } finally {
-      setIsLoading(false)
+      setIsLoading(false);
     }
-  }
+  }, [accountId]);
 
   useEffect(() => {
-    void loadDashboard()
-  }, [accountId])
+    void loadDashboard();
+  }, [loadDashboard]);
 
   function openBalanceModal() {
-    setBalanceInput(
-      account ? (account.bankBalanceKobo / 100).toFixed(2) : '',
-    )
-    setError('')
-    setIsBalanceModalOpen(true)
+    setBalanceInput(account ? (account.bankBalanceKobo / 100).toFixed(2) : "");
+    setError("");
+    setIsBalanceModalOpen(true);
   }
 
   function openEditModal() {
-    if (!account) return
+    if (!account) return;
 
-    setAccountName(account.name)
-    setBankName(account.bankName ?? '')
-    setError('')
-    setIsEditModalOpen(true)
+    setAccountName(account.name);
+    setBankName(account.bankName ?? "");
+    setError("");
+    setIsEditModalOpen(true);
   }
 
   function openCreateCategoryModal() {
-    setEditingCategory(null)
-    setCategoryName('')
-    setError('')
-    setIsCategoryModalOpen(true)
+    setEditingCategory(null);
+    setCategoryName("");
+    setError("");
+    setIsCategoryModalOpen(true);
   }
 
   function openEditCategoryModal(category: Category) {
-    setEditingCategory(category)
-    setCategoryName(category.name)
-    setError('')
-    setIsCategoryModalOpen(true)
+    setEditingCategory(category);
+    setCategoryName(category.name);
+    setError("");
+    setIsCategoryModalOpen(true);
+  }
+
+  function openAllocationModal() {
+    setAllocationCategoryId(categories[0]?.id ?? "");
+    setAllocationAmount("");
+    setAllocationNote("");
+    setError("");
+    setIsAllocationModalOpen(true);
+  }
+
+  function openTransferModal(sourceId: string) {
+    const availableDestinations = categories.filter(
+      (category) => category.id !== sourceId,
+    );
+
+    setSourceCategoryId(sourceId);
+    setDestinationCategoryId(availableDestinations[0]?.id ?? "");
+    setTransferAmount("");
+    setTransferNote("");
+    setError("");
+    setIsTransferModalOpen(true);
   }
 
   async function handleUpdateBalance(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
+    event.preventDefault();
 
-    if (!accountId) return
+    if (!accountId) return;
 
-    setIsSaving(true)
-    setError('')
+    setIsSaving(true);
+    setError("");
 
     try {
-      const balanceKobo = nairaToKobo(balanceInput)
+      const balanceKobo = nairaToKobo(balanceInput);
 
-      await updateAccountBalance(accountId, balanceKobo)
-      await loadDashboard()
+      await updateAccountBalance(accountId, balanceKobo);
+      await loadDashboard();
 
-      setIsBalanceModalOpen(false)
+      setIsBalanceModalOpen(false);
     } catch (error) {
-      console.error(error)
+      console.error(error);
       setError(
         error instanceof Error
           ? error.message
-          : 'Unable to update the bank balance.',
-      )
+          : "Unable to update the bank balance.",
+      );
     } finally {
-      setIsSaving(false)
+      setIsSaving(false);
     }
   }
 
   async function handleUpdateDetails(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
+    event.preventDefault();
 
-    if (!accountId || !accountName.trim()) return
+    if (!accountId || !accountName.trim()) return;
 
-    setIsSaving(true)
-    setError('')
+    setIsSaving(true);
+    setError("");
 
     try {
       await updateAccountDetails(accountId, {
         name: accountName,
         bankName,
-      })
+      });
 
-      await loadDashboard()
-      setIsEditModalOpen(false)
+      await loadDashboard();
+      setIsEditModalOpen(false);
     } catch (error) {
-      console.error(error)
-      setError('Unable to update account details.')
+      console.error(error);
+      setError("Unable to update account details.");
     } finally {
-      setIsSaving(false)
+      setIsSaving(false);
     }
   }
 
   async function handleSaveCategory(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
+    event.preventDefault();
 
-    if (!accountId) return
+    if (!accountId) return;
 
-    setIsSaving(true)
-    setError('')
+    setIsSaving(true);
+    setError("");
 
     try {
       if (editingCategory) {
-        await updateCategoryName(editingCategory.id, categoryName)
+        await updateCategoryName(editingCategory.id, categoryName);
       } else {
         await createCategory({
           accountId,
           name: categoryName,
-        })
+        });
       }
 
-      await loadDashboard()
-      setIsCategoryModalOpen(false)
-      setCategoryName('')
-      setEditingCategory(null)
+      await loadDashboard();
+      setIsCategoryModalOpen(false);
+      setCategoryName("");
+      setEditingCategory(null);
     } catch (error) {
-      console.error(error)
+      console.error(error);
       setError(
         error instanceof Error
           ? error.message
-          : 'Unable to save this category.',
-      )
+          : "Unable to save this category.",
+      );
     } finally {
-      setIsSaving(false)
+      setIsSaving(false);
     }
   }
 
   async function handleArchiveCategory(category: Category) {
     const confirmed = window.confirm(
-      `Archive "${category.name}"? It will disappear from your active categories, but its financial history will be preserved.`,
-    )
+      `Archive "${category.name}"? Its financial history will be preserved.`,
+    );
 
-    if (!confirmed) return
+    if (!confirmed) return;
 
-    setError('')
+    setError("");
 
     try {
-      await archiveCategory(category.id)
-      await loadDashboard()
+      await archiveCategory(category.id);
+      await loadDashboard();
     } catch (error) {
-      console.error(error)
+      console.error(error);
       setError(
         error instanceof Error
           ? error.message
-          : 'Unable to archive this category.',
-      )
+          : "Unable to archive this category.",
+      );
+    }
+  }
+
+  async function handleAllocate(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    if (!accountId || !allocationCategoryId) return;
+
+    setIsSaving(true);
+    setError("");
+
+    try {
+      const amountKobo = nairaToKobo(allocationAmount);
+
+      await allocateToCategory(
+        accountId,
+        allocationCategoryId,
+        amountKobo,
+        allocationNote,
+      );
+
+      setHistoryRefreshKey((current) => current + 1);
+      await loadDashboard();
+      setIsAllocationModalOpen(false);
+    } catch (error) {
+      console.error(error);
+      setError(
+        error instanceof Error
+          ? error.message
+          : "Unable to allocate this money.",
+      );
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  async function handleTransfer(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    if (!accountId || !sourceCategoryId || !destinationCategoryId) return;
+
+    setIsSaving(true);
+    setError("");
+
+    try {
+      const amountKobo = nairaToKobo(transferAmount);
+
+      await transferBetweenCategories(
+        accountId,
+        sourceCategoryId,
+        destinationCategoryId,
+        amountKobo,
+        transferNote,
+      );
+
+      setHistoryRefreshKey((current) => current + 1);
+      await loadDashboard();
+      setIsTransferModalOpen(false);
+    } catch (error) {
+      console.error(error);
+      setError(
+        error instanceof Error
+          ? error.message
+          : "Unable to complete this transfer.",
+      );
+    } finally {
+      setIsSaving(false);
     }
   }
 
@@ -210,7 +339,7 @@ export default function AccountDashboardPage() {
       <main className="flex min-h-screen items-center justify-center bg-slate-50">
         <p className="text-sm text-slate-500">Loading account...</p>
       </main>
-    )
+    );
   }
 
   if (!account) {
@@ -229,10 +358,11 @@ export default function AccountDashboardPage() {
           ← Back to accounts
         </Link>
       </main>
-    )
+    );
   }
 
-  const balanceIsSet = account.balanceUpdatedAt !== null
+  const balanceIsSet = account.balanceUpdatedAt !== null;
+  const hasTransferDestination = categories.length > 1;
 
   return (
     <main className="min-h-screen bg-slate-50">
@@ -266,7 +396,7 @@ export default function AccountDashboardPage() {
             </h1>
 
             <p className="mt-2 text-sm text-slate-500">
-              {account.bankName || 'Personal account'}
+              {account.bankName || "Personal account"}
             </p>
           </div>
 
@@ -278,17 +408,20 @@ export default function AccountDashboardPage() {
           </button>
         </div>
 
-        {error && !isBalanceModalOpen && !isEditModalOpen && !isCategoryModalOpen && (
-          <p role="alert" className="mt-5 text-sm text-red-600">
-            {error}
-          </p>
-        )}
+        {error &&
+          !isBalanceModalOpen &&
+          !isEditModalOpen &&
+          !isCategoryModalOpen &&
+          !isAllocationModalOpen &&
+          !isTransferModalOpen && (
+            <p role="alert" className="mt-5 text-sm text-red-600">
+              {error}
+            </p>
+          )}
 
         <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           <div className="rounded-2xl bg-slate-900 p-6 text-white shadow-sm">
-            <p className="text-sm text-slate-300">
-              Actual bank balance
-            </p>
+            <p className="text-sm text-slate-300">Actual bank balance</p>
 
             <h2 className="mt-4 text-3xl font-bold tracking-tight">
               {formatCurrency(account.bankBalanceKobo)}
@@ -297,42 +430,44 @@ export default function AccountDashboardPage() {
             <p className="mt-3 text-xs text-slate-400">
               {balanceIsSet
                 ? `Last updated ${new Date(account.balanceUpdatedAt!).toLocaleString()}`
-                : 'You have not entered your bank balance yet.'}
+                : "You have not entered your bank balance yet."}
             </p>
 
             <button
               onClick={openBalanceModal}
               className="mt-6 rounded-lg bg-white px-4 py-2.5 text-sm font-semibold text-slate-900 transition hover:bg-slate-100"
             >
-              {balanceIsSet ? 'Update balance' : 'Set bank balance'}
+              {balanceIsSet ? "Update balance" : "Set bank balance"}
             </button>
           </div>
 
           <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-            <p className="text-sm text-slate-500">
-              Total allocated
-            </p>
+            <p className="text-sm text-slate-500">Total allocated</p>
 
             <h2 className="mt-4 text-3xl font-bold text-slate-900">
-              {formatCurrency(0)}
+              {formatCurrency(summary.totalAllocatedKobo)}
             </h2>
 
             <p className="mt-3 text-xs text-slate-400">
-              Money assigned to your categories
+              Current money held across your categories
             </p>
           </div>
 
           <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-            <p className="text-sm text-slate-500">
-              Unallocated balance
-            </p>
+            <p className="text-sm text-slate-500">Unallocated balance</p>
 
-            <h2 className="mt-4 text-3xl font-bold text-slate-900">
-              {formatCurrency(account.bankBalanceKobo)}
+            <h2
+              className={`mt-4 text-3xl font-bold ${
+                summary.unallocatedKobo < 0 ? "text-red-600" : "text-slate-900"
+              }`}
+            >
+              {formatCurrency(summary.unallocatedKobo)}
             </h2>
 
             <p className="mt-3 text-xs text-slate-400">
-              Available for future allocation
+              {summary.unallocatedKobo < 0
+                ? "Your categories exceed the recorded bank balance."
+                : "Money available to allocate to categories"}
             </p>
           </div>
         </div>
@@ -344,9 +479,9 @@ export default function AccountDashboardPage() {
             </h3>
 
             <p className="mt-1 text-sm leading-6 text-blue-800">
-              Enter the current balance shown in your banking app.
-              Pocket Ledger will use this as the starting point for
-              your financial calculations.
+              Enter the current balance shown in your banking app. Pocket Ledger
+              will use this as the starting point for your financial
+              calculations.
             </p>
 
             <button
@@ -370,12 +505,22 @@ export default function AccountDashboardPage() {
               </p>
             </div>
 
-            <button
-              onClick={openCreateCategoryModal}
-              className="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700"
-            >
-              + Add category
-            </button>
+            <div className="flex flex-wrap gap-3">
+              <button
+                onClick={openAllocationModal}
+                disabled={categories.length === 0}
+                className="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                + Allocate money
+              </button>
+
+              <button
+                onClick={openCreateCategoryModal}
+                className="rounded-lg border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+              >
+                + Add category
+              </button>
+            </div>
           </div>
 
           {categories.length === 0 ? (
@@ -389,81 +534,86 @@ export default function AccountDashboardPage() {
               </h3>
 
               <p className="mt-2 max-w-sm text-sm leading-6 text-slate-500">
-                Create your first category to start organizing your money.
+                Create a category before allocating money.
               </p>
-
-              <button
-                onClick={openCreateCategoryModal}
-                className="mt-5 text-sm font-semibold text-blue-600 hover:text-blue-700"
-              >
-                Create your first category →
-              </button>
             </div>
           ) : (
             <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {categories.map((category) => (
-                <div
-                  key={category.id}
-                  className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex min-w-0 items-center gap-3">
-                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-xl text-blue-600">
-                        ◈
+              {categories.map((category) => {
+                const categoryBalance = categoryBalances[category.id] ?? 0;
+
+                return (
+                  <div
+                    key={category.id}
+                    className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex min-w-0 items-center gap-3">
+                        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-xl text-blue-600">
+                          ◈
+                        </div>
+
+                        <div className="min-w-0">
+                          <h3 className="truncate font-semibold text-slate-900">
+                            {category.name}
+                          </h3>
+
+                          <p className="mt-1 text-xs text-slate-500">
+                            Category
+                          </p>
+                        </div>
                       </div>
 
-                      <div className="min-w-0">
-                        <h3 className="truncate font-semibold text-slate-900">
-                          {category.name}
-                        </h3>
+                      <div className="flex shrink-0 gap-2">
+                        <button
+                          onClick={() => openEditCategoryModal(category)}
+                          aria-label={`Edit ${category.name}`}
+                          title="Edit category"
+                          className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-blue-600"
+                        >
+                          ✎
+                        </button>
 
-                        <p className="mt-1 text-xs text-slate-500">
-                          Category
-                        </p>
+                        <button
+                          onClick={() => handleArchiveCategory(category)}
+                          aria-label={`Archive ${category.name}`}
+                          title="Archive category"
+                          className="rounded-lg p-2 text-slate-500 hover:bg-red-50 hover:text-red-600"
+                        >
+                          ×
+                        </button>
                       </div>
                     </div>
 
-                    <div className="flex shrink-0 gap-2">
-                      <button
-                        onClick={() => openEditCategoryModal(category)}
-                        aria-label={`Edit ${category.name}`}
-                        title="Edit category"
-                        className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-blue-600"
-                      >
-                        ✎
-                      </button>
+                    <div className="mt-6 border-t border-slate-100 pt-4">
+                      <p className="text-xs text-slate-500">Category balance</p>
 
-                      <button
-                        onClick={() => handleArchiveCategory(category)}
-                        aria-label={`Archive ${category.name}`}
-                        title="Archive category"
-                        className="rounded-lg p-2 text-slate-500 hover:bg-red-50 hover:text-red-600"
-                      >
-                        ×
-                      </button>
+                      <p className="mt-1 text-xl font-bold text-slate-900">
+                        {formatCurrency(categoryBalance)}
+                      </p>
                     </div>
+
+                    <button
+                      onClick={() => openTransferModal(category.id)}
+                      disabled={!hasTransferDestination || categoryBalance <= 0}
+                      className="mt-5 w-full rounded-lg border border-blue-200 px-4 py-2.5 text-sm font-semibold text-blue-700 transition hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      Transfer money
+                    </button>
                   </div>
-
-                  <div className="mt-6 border-t border-slate-100 pt-4">
-                    <p className="text-xs text-slate-500">
-                      Category balance
-                    </p>
-
-                    <p className="mt-1 text-xl font-bold text-slate-900">
-                      {formatCurrency(0)}
-                    </p>
-
-                    <p className="mt-2 text-xs text-slate-400">
-                      Allocation tracking will be added in a later stage.
-                    </p>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
+
+        <AllocationHistory
+          accountId={accountId!}
+          refreshKey={historyRefreshKey}
+        />
       </section>
 
+      {/* Bank balance modal */}
       {isBalanceModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4">
           <div
@@ -477,8 +627,8 @@ export default function AccountDashboardPage() {
             </h2>
 
             <p className="mt-2 text-sm leading-6 text-slate-500">
-              Enter the actual balance currently displayed in your
-              banking application.
+              Enter the actual balance currently displayed in your banking
+              application.
             </p>
 
             <form onSubmit={handleUpdateBalance} className="mt-6 space-y-5">
@@ -524,7 +674,7 @@ export default function AccountDashboardPage() {
                   disabled={isSaving}
                   className="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
                 >
-                  {isSaving ? 'Saving...' : 'Save balance'}
+                  {isSaving ? "Saving..." : "Save balance"}
                 </button>
               </div>
             </form>
@@ -532,6 +682,7 @@ export default function AccountDashboardPage() {
         </div>
       )}
 
+      {/* Edit account modal */}
       {isEditModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4">
           <div
@@ -598,7 +749,7 @@ export default function AccountDashboardPage() {
                   disabled={isSaving}
                   className="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
                 >
-                  {isSaving ? 'Saving...' : 'Save changes'}
+                  {isSaving ? "Saving..." : "Save changes"}
                 </button>
               </div>
             </form>
@@ -606,6 +757,7 @@ export default function AccountDashboardPage() {
         </div>
       )}
 
+      {/* Create or edit category modal */}
       {isCategoryModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4">
           <div
@@ -615,14 +767,8 @@ export default function AccountDashboardPage() {
             className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl"
           >
             <h2 id="category-title" className="text-xl font-bold">
-              {editingCategory ? 'Edit category' : 'Create category'}
+              {editingCategory ? "Edit category" : "Create category"}
             </h2>
-
-            <p className="mt-2 text-sm leading-6 text-slate-500">
-              {editingCategory
-                ? 'Change the name of this category.'
-                : 'Give this category a name that describes what you are saving for.'}
-            </p>
 
             <form onSubmit={handleSaveCategory} className="mt-6 space-y-5">
               <div>
@@ -655,8 +801,8 @@ export default function AccountDashboardPage() {
                 <button
                   type="button"
                   onClick={() => {
-                    setIsCategoryModalOpen(false)
-                    setError('')
+                    setIsCategoryModalOpen(false);
+                    setError("");
                   }}
                   className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-medium hover:bg-slate-50"
                 >
@@ -669,10 +815,270 @@ export default function AccountDashboardPage() {
                   className="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
                 >
                   {isSaving
-                    ? 'Saving...'
+                    ? "Saving..."
                     : editingCategory
-                      ? 'Save changes'
-                      : 'Create category'}
+                      ? "Save changes"
+                      : "Create category"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Allocate money modal */}
+      {isAllocationModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="allocation-title"
+            className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl"
+          >
+            <h2 id="allocation-title" className="text-xl font-bold">
+              Allocate money
+            </h2>
+
+            <p className="mt-2 text-sm text-slate-500">
+              Available to allocate: {formatCurrency(summary.unallocatedKobo)}
+            </p>
+
+            <form onSubmit={handleAllocate} className="mt-6 space-y-5">
+              <div>
+                <label
+                  htmlFor="allocationCategory"
+                  className="mb-2 block text-sm font-medium"
+                >
+                  Choose category
+                </label>
+
+                <select
+                  id="allocationCategory"
+                  required
+                  value={allocationCategoryId}
+                  onChange={(event) =>
+                    setAllocationCategoryId(event.target.value)
+                  }
+                  className="w-full rounded-lg border border-slate-300 bg-white px-4 py-3 text-sm outline-none focus:border-blue-500"
+                >
+                  {categories.map((category) => (
+                    <option key={category.id} value={category.id}>
+                      {category.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="allocationAmount"
+                  className="mb-2 block text-sm font-medium"
+                >
+                  Amount (₦)
+                </label>
+
+                <input
+                  id="allocationAmount"
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  required
+                  value={allocationAmount}
+                  onChange={(event) => setAllocationAmount(event.target.value)}
+                  placeholder="e.g. 50000"
+                  className="w-full rounded-lg border border-slate-300 px-4 py-3 text-sm outline-none focus:border-blue-500"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="allocationNote"
+                  className="mb-2 block text-sm font-medium"
+                >
+                  Note (optional)
+                </label>
+
+                <input
+                  id="allocationNote"
+                  value={allocationNote}
+                  onChange={(event) => setAllocationNote(event.target.value)}
+                  placeholder="e.g. Monthly savings"
+                  className="w-full rounded-lg border border-slate-300 px-4 py-3 text-sm outline-none focus:border-blue-500"
+                />
+              </div>
+
+              {error && (
+                <p role="alert" className="text-sm text-red-600">
+                  {error}
+                </p>
+              )}
+
+              <div className="flex justify-end gap-3">
+                <button
+                  type="button"
+                  onClick={() => setIsAllocationModalOpen(false)}
+                  className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-medium hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+
+                <button
+                  type="submit"
+                  disabled={isSaving || summary.unallocatedKobo <= 0}
+                  className="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
+                >
+                  {isSaving ? "Allocating..." : "Allocate money"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Transfer money modal */}
+      {isTransferModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="transfer-title"
+            className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl"
+          >
+            <h2 id="transfer-title" className="text-xl font-bold">
+              Transfer between categories
+            </h2>
+
+            <p className="mt-2 text-sm text-slate-500">
+              This moves money between categories without changing your bank
+              balance.
+            </p>
+
+            <form onSubmit={handleTransfer} className="mt-6 space-y-5">
+              <div>
+                <label
+                  htmlFor="sourceCategory"
+                  className="mb-2 block text-sm font-medium"
+                >
+                  Transfer from
+                </label>
+
+                <select
+                  id="sourceCategory"
+                  required
+                  value={sourceCategoryId}
+                  onChange={(event) => {
+                    const nextSourceId = event.target.value;
+                    setSourceCategoryId(nextSourceId);
+
+                    if (nextSourceId === destinationCategoryId) {
+                      const nextDestination = categories.find(
+                        (category) => category.id !== nextSourceId,
+                      );
+                      setDestinationCategoryId(nextDestination?.id ?? "");
+                    }
+                  }}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-4 py-3 text-sm outline-none focus:border-blue-500"
+                >
+                  {categories.map((category) => (
+                    <option key={category.id} value={category.id}>
+                      {category.name} —{" "}
+                      {formatCurrency(categoryBalances[category.id] ?? 0)}
+                    </option>
+                  ))}
+                </select>
+
+                <p className="mt-1 text-xs text-slate-500">
+                  Available:{" "}
+                  {formatCurrency(categoryBalances[sourceCategoryId] ?? 0)}
+                </p>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="destinationCategory"
+                  className="mb-2 block text-sm font-medium"
+                >
+                  Transfer to
+                </label>
+
+                <select
+                  id="destinationCategory"
+                  required
+                  value={destinationCategoryId}
+                  onChange={(event) =>
+                    setDestinationCategoryId(event.target.value)
+                  }
+                  className="w-full rounded-lg border border-slate-300 bg-white px-4 py-3 text-sm outline-none focus:border-blue-500"
+                >
+                  {categories
+                    .filter((category) => category.id !== sourceCategoryId)
+                    .map((category) => (
+                      <option key={category.id} value={category.id}>
+                        {category.name}
+                      </option>
+                    ))}
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="transferAmount"
+                  className="mb-2 block text-sm font-medium"
+                >
+                  Amount (₦)
+                </label>
+
+                <input
+                  id="transferAmount"
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  required
+                  value={transferAmount}
+                  onChange={(event) => setTransferAmount(event.target.value)}
+                  placeholder="e.g. 10000"
+                  className="w-full rounded-lg border border-slate-300 px-4 py-3 text-sm outline-none focus:border-blue-500"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="transferNote"
+                  className="mb-2 block text-sm font-medium"
+                >
+                  Note (optional)
+                </label>
+
+                <input
+                  id="transferNote"
+                  value={transferNote}
+                  onChange={(event) => setTransferNote(event.target.value)}
+                  placeholder="e.g. Moving savings"
+                  className="w-full rounded-lg border border-slate-300 px-4 py-3 text-sm outline-none focus:border-blue-500"
+                />
+              </div>
+
+              {error && (
+                <p role="alert" className="text-sm text-red-600">
+                  {error}
+                </p>
+              )}
+
+              <div className="flex justify-end gap-3">
+                <button
+                  type="button"
+                  onClick={() => setIsTransferModalOpen(false)}
+                  className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-medium hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+
+                <button
+                  type="submit"
+                  disabled={isSaving || !hasTransferDestination}
+                  className="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
+                >
+                  {isSaving ? "Transferring..." : "Transfer money"}
                 </button>
               </div>
             </form>
@@ -680,5 +1086,5 @@ export default function AccountDashboardPage() {
         </div>
       )}
     </main>
-  )
+  );
 }
