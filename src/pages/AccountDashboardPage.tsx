@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
+import TransactionModal from "../components/TransactionModal";
+import type { TransactionType } from "../types/finance";
 
 import type { Account, Category } from "../types/finance";
 
 import AllocationHistory from "../components/AllocationHistory";
+import TransactionHistory from "../components/TransactionHistory";
 
 import {
   getAccountById,
@@ -53,6 +56,8 @@ export default function AccountDashboardPage() {
   const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
   const [isAllocationModalOpen, setIsAllocationModalOpen] = useState(false);
   const [isTransferModalOpen, setIsTransferModalOpen] = useState(false);
+  const [transactionType, setTransactionType] =
+    useState<TransactionType | null>(null);
 
   const [balanceInput, setBalanceInput] = useState("");
   const [accountName, setAccountName] = useState("");
@@ -72,6 +77,7 @@ export default function AccountDashboardPage() {
   const [error, setError] = useState("");
 
   const [historyRefreshKey, setHistoryRefreshKey] = useState(0);
+  const [transactionRefreshKey, setTransactionRefreshKey] = useState(0);
 
   const loadDashboard = useCallback(async () => {
     if (!accountId) {
@@ -493,6 +499,24 @@ export default function AccountDashboardPage() {
           </div>
         )}
 
+        <div className="mt-8 flex flex-wrap gap-3">
+          <button
+            type="button"
+            onClick={() => setTransactionType("income")}
+            className="rounded-lg bg-emerald-600 px-5 py-3 text-sm font-semibold text-white hover:bg-emerald-700"
+          >
+            + Record income
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setTransactionType("expense")}
+            className="rounded-lg bg-red-600 px-5 py-3 text-sm font-semibold text-white hover:bg-red-700"
+          >
+            − Record expense
+          </button>
+        </div>
+
         <div className="mt-12">
           <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
             <div>
@@ -611,6 +635,7 @@ export default function AccountDashboardPage() {
           accountId={accountId!}
           refreshKey={historyRefreshKey}
         />
+        <TransactionHistory accountId={accountId!} refreshKey={transactionRefreshKey} />
       </section>
 
       {/* Bank balance modal */}
@@ -1084,6 +1109,19 @@ export default function AccountDashboardPage() {
             </form>
           </div>
         </div>
+      )}
+
+      {/* Transaction modal */}
+      {accountId && transactionType && (
+        <TransactionModal
+          accountId={accountId}
+          type={transactionType}
+          onClose={() => setTransactionType(null)}
+          onSuccess={() => {
+            void loadDashboard();
+            setTransactionRefreshKey((current) => current + 1);
+          }}
+        />
       )}
     </main>
   );
