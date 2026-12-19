@@ -38,6 +38,7 @@ export type Transaction = {
 }
 
 export type AllocationType =
+  | 'allocation'
   | 'income'
   | 'expense'
   | 'transfer_in'

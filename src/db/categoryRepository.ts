@@ -1,5 +1,6 @@
 import { db } from './database'
 import type { Category } from '../types/finance'
+import { getCategoryBalance } from './allocationRepository'
 
 type CreateCategoryInput = {
   accountId: string
@@ -103,6 +104,14 @@ export async function archiveCategory(
 
   if (category.isArchived) {
     return
+  }
+
+  const balance = await getCategoryBalance(categoryId)
+
+  if (balance > 0) {
+    throw new Error(
+      'This category still has money allocated to it. Transfer its remaining balance before archiving it.',
+    )
   }
 
   await db.categories.update(categoryId, {
