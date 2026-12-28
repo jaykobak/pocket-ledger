@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react'
 import {
   allocateTransactionToCategory,
   getTransactionAllocationProgress,
-} from '../db/transactionAllocationRepository'
-import type { TransactionAllocationProgress } from '../db/transactionAllocationRepository'
-import { getCategories } from '../db/categoryRepository'
+} from '../db/supabase/transactionAllocationRepository'
+import type { TransactionAllocationProgress } from '../db/supabase/transactionAllocationRepository'
+import { getCategories } from '../db/supabase/categoryRepository'
 import type { Category, Transaction } from '../types/finance'
 import { formatCurrency, nairaToKobo } from '../utils/currency'
 
