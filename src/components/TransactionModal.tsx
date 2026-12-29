@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import type { TransactionType } from '../types/finance'
-import { createTransaction } from '../db/transactionRepository'
+import { createTransaction } from '../db/supabase/transactionRepository'
 import { nairaToKobo } from '../utils/currency'
 
 type TransactionModalProps = {

@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 
 import type { Account } from '../types/finance'
-import { createAccount, getAccounts } from '../db/financeRepository'
+import { createAccount, getAccounts } from '../db/supabase/financeRepository'
 import { formatCurrency } from '../utils/currency'
 
 export default function AccountsPage() {

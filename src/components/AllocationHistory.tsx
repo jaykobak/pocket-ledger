@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import {
   getAccountAllocationHistory,
   type AllocationHistoryItem,
-} from "../db/allocationRepository";
+} from "../db/supabase/allocationRepository";
 import { formatCurrency } from "../utils/currency";
 
 type AllocationHistoryProps = {

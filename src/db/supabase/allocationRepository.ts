@@ -1,5 +1,51 @@
-import { db } from './database'
-import type { Allocation } from '../types/finance'
+import { supabase } from '../../lib/supabase'
+import type { Allocation } from '../../types/finance'
+
+type AccountRow = {
+  id: string
+  bank_balance_kobo: number
+}
+
+type AllocationRow = {
+  id: string
+  account_id: string
+  category_id: string
+  transaction_id: string | null
+  transfer_id: string | null
+  type: Allocation['type']
+  amount_kobo: number
+  note: string | null
+  created_at: number
+}
+
+type CategoryNameRow = {
+  id: string
+  name: string
+}
+
+function toSafeNumber(value: number | string): number {
+  const result = Number(value)
+
+  if (!Number.isSafeInteger(result)) {
+    throw new Error('A stored amount is outside the supported range.')
+  }
+
+  return result
+}
+
+function mapAllocation(row: AllocationRow): Allocation {
+  return {
+    id: row.id,
+    accountId: row.account_id,
+    categoryId: row.category_id,
+    transactionId: row.transaction_id ?? undefined,
+    transferId: row.transfer_id ?? undefined,
+    type: row.type,
+    amountKobo: toSafeNumber(row.amount_kobo),
+    note: row.note ?? undefined,
+    createdAt: toSafeNumber(row.created_at),
+  }
+}
 
 function validateAmount(amountKobo: number) {
   if (!Number.isSafeInteger(amountKobo) || amountKobo <= 0) {
@@ -7,7 +53,9 @@ function validateAmount(amountKobo: number) {
   }
 }
 
-function calculateCategoryBalance(allocations: Allocation[]): number {
+function calculateCategoryBalance(
+  allocations: Allocation[],
+): number {
   return allocations.reduce((balance, allocation) => {
     switch (allocation.type) {
       case 'allocation':
@@ -25,13 +73,30 @@ function calculateCategoryBalance(allocations: Allocation[]): number {
   }, 0)
 }
 
+async function getAllocationsForAccount(
+  accountId: string,
+): Promise<Allocation[]> {
+  const { data, error } = await supabase
+    .from('allocations')
+    .select()
+    .eq('account_id', accountId)
+
+  if (error) throw error
+
+  return (data as AllocationRow[]).map(mapAllocation)
+}
+
 export async function getCategoryBalance(
   categoryId: string,
 ): Promise<number> {
-  const allocations = await db.allocations
-    .where('categoryId')
-    .equals(categoryId)
-    .toArray()
+  const { data, error } = await supabase
+    .from('allocations')
+    .select()
+    .eq('category_id', categoryId)
+
+  if (error) throw error
+
+  const allocations = (data as AllocationRow[]).map(mapAllocation)
 
   return calculateCategoryBalance(allocations)
 }
@@ -42,20 +107,28 @@ export async function getAccountAllocationSummary(
   totalAllocatedKobo: number
   unallocatedKobo: number
 }> {
-  const [account, allocations] = await Promise.all([
-    db.accounts.get(accountId),
-    db.allocations.where('accountId').equals(accountId).toArray(),
+  const [accountResult, allocations] = await Promise.all([
+    supabase
+      .from('accounts')
+      .select('id, bank_balance_kobo')
+      .eq('id', accountId)
+      .maybeSingle(),
+    getAllocationsForAccount(accountId),
   ])
 
-  if (!account) {
+  if (accountResult.error) throw accountResult.error
+
+  if (!accountResult.data) {
     throw new Error('Account not found.')
   }
 
+  const account = accountResult.data as AccountRow
+  const bankBalanceKobo = toSafeNumber(account.bank_balance_kobo)
   const totalAllocatedKobo = calculateCategoryBalance(allocations)
 
   return {
     totalAllocatedKobo,
-    unallocatedKobo: account.bankBalanceKobo - totalAllocatedKobo,
+    unallocatedKobo: bankBalanceKobo - totalAllocatedKobo,
   }
 }
 
@@ -67,51 +140,14 @@ export async function allocateToCategory(
 ): Promise<void> {
   validateAmount(amountKobo)
 
-  await db.transaction(
-    'rw',
-    db.accounts,
-    db.categories,
-    db.allocations,
-    async () => {
-      const [account, category, allocations] = await Promise.all([
-        db.accounts.get(accountId),
-        db.categories.get(categoryId),
-        db.allocations.where('accountId').equals(accountId).toArray(),
-      ])
+  const { error } = await supabase.rpc('allocate_to_category', {
+    p_account_id: accountId,
+    p_category_id: categoryId,
+    p_amount_kobo: amountKobo,
+    p_note: note?.trim() || null,
+  })
 
-      if (!account) {
-        throw new Error('Account not found.')
-      }
-
-      if (
-        !category ||
-        category.accountId !== accountId ||
-        category.isArchived
-      ) {
-        throw new Error('This category is unavailable.')
-      }
-
-      const totalAllocatedKobo = calculateCategoryBalance(allocations)
-      const unallocatedKobo =
-        account.bankBalanceKobo - totalAllocatedKobo
-
-      if (amountKobo > unallocatedKobo) {
-        throw new Error('The amount exceeds your unallocated balance.')
-      }
-
-      const allocation: Allocation = {
-        id: crypto.randomUUID(),
-        accountId,
-        categoryId,
-        type: 'allocation',
-        amountKobo,
-        note: note?.trim() || undefined,
-        createdAt: Date.now(),
-      }
-
-      await db.allocations.add(allocation)
-    },
-  )
+  if (error) throw error
 }
 
 export async function transferBetweenCategories(
@@ -127,73 +163,15 @@ export async function transferBetweenCategories(
     throw new Error('Choose two different categories.')
   }
 
-  await db.transaction(
-    'rw',
-    db.accounts,
-    db.categories,
-    db.allocations,
-    async () => {
-      const [account, source, destination] = await Promise.all([
-        db.accounts.get(accountId),
-        db.categories.get(sourceCategoryId),
-        db.categories.get(destinationCategoryId),
-      ])
+  const { error } = await supabase.rpc('transfer_between_categories', {
+    p_account_id: accountId,
+    p_source_category_id: sourceCategoryId,
+    p_destination_category_id: destinationCategoryId,
+    p_amount_kobo: amountKobo,
+    p_note: note?.trim() || null,
+  })
 
-      if (!account) {
-        throw new Error('Account not found.')
-      }
-
-      if (
-        !source ||
-        !destination ||
-        source.accountId !== accountId ||
-        destination.accountId !== accountId ||
-        source.isArchived ||
-        destination.isArchived
-      ) {
-        throw new Error('One or both categories are unavailable.')
-      }
-
-      const sourceAllocations = await db.allocations
-        .where('categoryId')
-        .equals(sourceCategoryId)
-        .toArray()
-
-      const sourceBalance = calculateCategoryBalance(sourceAllocations)
-
-      if (amountKobo > sourceBalance) {
-        throw new Error('The transfer exceeds the source category balance.')
-      }
-
-      const transferId = crypto.randomUUID()
-      const now = Date.now()
-      const cleanNote = note?.trim() || undefined
-
-      const transferOut: Allocation = {
-        id: crypto.randomUUID(),
-        accountId,
-        categoryId: sourceCategoryId,
-        transferId,
-        type: 'transfer_out',
-        amountKobo,
-        note: cleanNote,
-        createdAt: now,
-      }
-
-      const transferIn: Allocation = {
-        id: crypto.randomUUID(),
-        accountId,
-        categoryId: destinationCategoryId,
-        transferId,
-        type: 'transfer_in',
-        amountKobo,
-        note: cleanNote,
-        createdAt: now,
-      }
-
-      await db.allocations.bulkAdd([transferOut, transferIn])
-    },
-  )
+  if (error) throw error
 }
 
 export type AllocationHistoryItem = {
@@ -208,10 +186,17 @@ export type AllocationHistoryItem = {
 export async function getAccountAllocationHistory(
   accountId: string,
 ): Promise<AllocationHistoryItem[]> {
-  const [allocations, categories] = await Promise.all([
-    db.allocations.where('accountId').equals(accountId).toArray(),
-    db.categories.where('accountId').equals(accountId).toArray(),
+  const [allocations, categoriesResult] = await Promise.all([
+    getAllocationsForAccount(accountId),
+    supabase
+      .from('categories')
+      .select('id, name')
+      .eq('account_id', accountId),
   ])
+
+  if (categoriesResult.error) throw categoriesResult.error
+
+  const categories = categoriesResult.data as CategoryNameRow[]
 
   const categoryNames = new Map(
     categories.map(category => [category.id, category.name]),
@@ -221,7 +206,10 @@ export async function getAccountAllocationHistory(
   const transferGroups = new Map<string, Allocation[]>()
 
   for (const allocation of allocations) {
-    if (allocation.type === 'transfer_out' || allocation.type === 'transfer_in') {
+    if (
+      allocation.type === 'transfer_out' ||
+      allocation.type === 'transfer_in'
+    ) {
       if (!allocation.transferId) continue
 
       const group = transferGroups.get(allocation.transferId) ?? []
@@ -267,6 +255,7 @@ export async function getAccountAllocationHistory(
     const transferOut = records.find(
       record => record.type === 'transfer_out',
     )
+
     const transferIn = records.find(
       record => record.type === 'transfer_in',
     )

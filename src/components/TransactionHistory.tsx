@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { getAccountTransactions } from '../db/transactionRepository'
+import { getAccountTransactions } from '../db/supabase/transactionRepository'
 import type { Transaction, TransactionStatus } from '../types/finance'
 import { formatCurrency } from '../utils/currency'
 import TransactionAllocationModal from './TransactionAllocationModal'

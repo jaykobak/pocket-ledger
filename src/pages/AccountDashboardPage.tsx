@@ -12,21 +12,21 @@ import {
   getAccountById,
   updateAccountBalance,
   updateAccountDetails,
-} from "../db/financeRepository";
+} from "../db/supabase/financeRepository";
 
 import {
   getCategories,
   createCategory,
   updateCategoryName,
   archiveCategory,
-} from "../db/categoryRepository";
+} from "../db/supabase/categoryRepository";
 
 import {
   allocateToCategory,
   getAccountAllocationSummary,
   getCategoryBalance,
   transferBetweenCategories,
-} from "../db/allocationRepository";
+} from "../db/supabase/allocationRepository";
 
 import { formatCurrency, nairaToKobo } from "../utils/currency";
 
